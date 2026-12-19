@@ -27,5 +27,7 @@ __pycache__/
 *.pcm
 *.zip
 *.dmg
+*.pkg
+*.pkg.sha256
 .env
 .env.*

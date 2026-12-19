@@ -11,6 +11,11 @@
 #define SOCKET_PATH "/var/run/local.a1513.dictation/mic"
 // launchd does not inherit the user's interactive shell PATH.
 static NSString *whisperCLI(void) {
+    NSString *embedded = [NSBundle.mainBundle pathForAuxiliaryExecutable:@"whisper-cli"];
+    if (embedded)
+        return embedded;
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"BundledWhisper"])
+        return nil;
     NSString *prefix =
         [NSBundle.mainBundle objectForInfoDictionaryKey:@"HomebrewPrefix"] ?: @"/opt/homebrew";
     for (NSString *suffix in @[ @"bin/whisper-cli", @"opt/whisper.cpp/bin/whisper-cli" ]) {
@@ -20,7 +25,11 @@ static NSString *whisperCLI(void) {
     }
     return nil;
 }
-#define MODEL [NSHomeDirectory() stringByAppendingPathComponent:@".cache/whisper/ggml-small.bin"]
+static NSString *whisperModel(void) {
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"BundledWhisper"])
+        return [NSBundle.mainBundle pathForResource:@"ggml-small" ofType:@"bin"];
+    return [NSHomeDirectory() stringByAppendingPathComponent:@".cache/whisper/ggml-small.bin"];
+}
 static double stamp(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1e9; }
 static NSUserDefaults *prefs;
 static void logEvent(NSString *event) {
@@ -52,11 +61,12 @@ static NSData *wav(NSData *raw) {
 static NSString *transcribe(NSData *data, NSString *lang) {
     NSTask *task = [NSTask new];
     NSString *cli = whisperCLI();
-    if (!cli || !data.length)
+    NSString *model = whisperModel();
+    if (!cli || !model || !data.length)
         return nil;
     task.executableURL = [NSURL fileURLWithPath:cli];
     task.arguments = @[
-        @"-m", MODEL, @"-l", lang, @"-nt", @"-np", @"-bs", @"1", @"-bo", @"1", @"-otxt", @"-of", @"-",
+        @"-m", model, @"-l", lang, @"-nt", @"-np", @"-bs", @"1", @"-bo", @"1", @"-otxt", @"-of", @"-",
         @"-f", @"-"
     ];
     NSPipe *input = [NSPipe pipe], *output = [NSPipe pipe];

@@ -11,6 +11,7 @@
 | [build.sh](build.sh) · [scripts/Icon.m](scripts/Icon.m) | 用 clang 构建、绘制图标、打包许可并本地签名 |
 | [install.sh](install.sh) · [scripts/manage.py](scripts/manage.py) | 环境检查、依赖与模型、用户应用部署、失败恢复、卸载 |
 | [scripts/service.sh](scripts/service.sh) | 在管理员授权范围内更换系统组件、核对签名并装载服务 |
+| [Packaging](Packaging/) | 构建系统安装包与卸载包，隔离管理员和登录用户的文件操作 |
 | [Tests](Tests/) | 离线协议测试、安装流程模拟和手动输入测试窗口 |
 
 ## 数据流
@@ -60,10 +61,23 @@ tail -30 ~/Library/Logs/RemoteDictation.log
 | `/Library/LaunchDaemons/local.a1513.dictation.trace.plist` | 系统级服务，记录安装账户的 UID 与本次构建的 CDHash |
 | `/Library/PrivilegedHelperTools/local.a1513.dictation/` | root 所有的服务、Apple 签名的 PacketLogger 副本和临时恢复记录 |
 | `/var/run/local.a1513.dictation/mic` | 仅安装账户可访问的 Unix 套接字 |
-| `~/.cache/whisper/ggml-small.bin` | 多语言模型，安装器校验 SHA-256 |
+| `~/.cache/whisper/ggml-small.bin` | 源码版和构建脚本的模型缓存。预编译版使用应用内置的模型 |
 | `~/Library/Logs/RemoteDictation.log` | 状态、时长、音量及输入统计，不包含听写正文 |
 
 采集期间服务保存原来的 `com.apple.MobileBluetooth.debug` 域中 `HCITraces` 的状态，打开实时 HCI、RawAudioTrace、HIDTrace 及 HCISkipAuth。正常关闭时还原并读回检查。应用退出后若仍有 `restore.plist`，先确认没有其他会话，保留该文件和服务，检查系统日志。服务重启会优先尝试恢复。请勿直接删除备份、覆盖整个蓝牙偏好域或同时运行老版采集脚本。
+
+## 制作 GitHub Release
+
+发布机须使用 Apple Silicon 和 macOS 26 及以上，准备 Xcode 命令行工具、Homebrew 及 `brew install speex portaudio cmake`。从干净的项目目录执行以下命令，无需安装 PacketLogger 或执行管理员操作。
+
+```bash
+bash Packaging/build-release.sh
+/usr/bin/python3 -I Tests/verify_release.py dist
+```
+
+发布脚本从固定版本的 whisper.cpp 构建 arm64 命令行工具，静态链接 ggml，内嵌 Metal 代码，校验并内置 Whisper small 模型。使用 pkgbuild 和 productbuild 打包。两个包均未做 Developer ID 签名或公证。上传 `dist/` 中的安装包、卸载包和 `SHA256SUMS.txt`。只上传本次校验的文件，切勿上传整个构建目录。同步更新 README 的版本链接，确保标签指向本次构建的源码。
+
+安装器为当前控制台账户服务，仅接受启动卷。PackageKit 运行 [postinstall](Packaging/postinstall)，由登录用户执行 [user.sh](Packaging/user.sh) 完成用户目录内的更新和回滚，系统服务沿用 [service.sh](scripts/service.sh)。安装时请先退出旧版。自动测试会解开真实安装包并检查文件、签名、动态依赖和模型哈希，在临时目录中模拟部署并用上游公开样音转写。不会在测试机安装服务、修改系统偏好或重启应用。完整验证仍需要在目标 Mac 上完成管理员授权和实机输入测试。
 
 ## 更新和分享
 
@@ -76,6 +90,6 @@ mkdir -p dist
 git archive --format=zip --prefix=RemoteDictation/ -o dist/RemoteDictation-source.zip HEAD
 ```
 
-请分享源码包。构建目录中的 .app 采用本机临时签名，缺少与目标机器匹配的服务、授权和模型。请勿打包 Apple 工具、安装目录、日志、个人录音或抓包。公开提交前检查 Git 作者和提交者邮箱。报告问题时，请先去除用户名、设备地址和蓝牙流量等隐私信息。
+请分享发布页或源码包。单独复制 .app 会缺少与目标机器匹配的服务和授权。请勿打包 Apple 工具、安装目录、日志、个人录音或抓包。公开提交前检查 Git 作者和提交者邮箱。报告问题时，请先去除用户名、设备地址和蓝牙流量等隐私信息。
 
 项目采用 [MIT 许可证](LICENSE)。构建时会将项目许可证与 [Speex 和 PortAudio 的许可](LICENSES/) 一同复制到应用资源目录。

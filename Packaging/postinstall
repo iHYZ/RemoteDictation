@@ -1,0 +1,41 @@
+#!/bin/bash
+# PackageKit runs this top-level script as root on the current system only.
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+umask 022
+unset BASH_ENV ENV CDPATH
+fail() { echo "RemoteDictation: $*" >&2; exit 1; }
+[[ $EUID -eq 0 && "$3" == / ]] || fail '请安装到当前启动磁盘。'
+cd "$(dirname "$0")"
+account="$(stat -f %u /dev/console)"
+[[ "$account" =~ ^[0-9]+$ && "$account" -ge 501 ]] || fail '请先登录桌面。'
+operation="$(cat operation)"
+stage="$(mktemp -d /private/tmp/rdpkg.XXXXXXXXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+install -m 644 user.sh "$stage/user.sh"
+chmod 755 "$stage"
+as_user() {
+    launchctl asuser "$account" /usr/bin/sudo -n -H -u "#$account" -- /bin/bash "$stage/user.sh" "$1" "$stage" "${2:-}"
+}
+as_user check
+if [[ "$operation" == uninstall ]]; then
+    /bin/sh ./service.sh uninstall "$account"
+    as_user remove
+    exit 0
+fi
+[[ "$operation" == install && "$(uname -m)" == arm64 && "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]] || fail '需要 macOS 26 或以上的 Apple Silicon Mac。'
+codesign --verify --deep --strict -R='anchor apple and identifier "com.apple.PacketLogger"' /Applications/PacketLogger.app || fail '请先将 Apple PacketLogger 放到应用程序目录。'
+app="$stage/遥控听写.app"
+ditto --noacl --noextattr ./RemoteDictation.app "$app"
+chmod -R a+rX,go-w "$app"
+codesign --verify --strict --deep -R='identifier "local.a1513.dictation"' "$app"
+hash="$(codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p')"
+[[ "$hash" =~ ^[0-9a-f]{40}$ ]] || fail '应用签名校验失败。'
+install -m 755 Trace "$stage/Trace"
+digest="$(shasum -a 256 "$stage/Trace" | cut -d' ' -f1)"
+as_user prepare "$hash"
+if ! /bin/sh ./service.sh install "$account" "$stage" "$digest" "$hash"; then
+    as_user rollback || echo '请检查 ~/Applications 中的旧版备份。' >&2
+    fail '专用采集服务未就绪。'
+fi
+as_user finish

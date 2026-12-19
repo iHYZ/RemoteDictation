@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>@TITLE@</title>
+    <options customize="never" hostArchitectures="arm64" require-scripts="true"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <welcome file="welcome.html"/>
+    <conclusion file="done.html"/>
+    <volume-check><allowed-os-versions><os-version min="26.0"/></allowed-os-versions></volume-check>
+    <installation-check script="ready()"/>
+    <script><![CDATA[
+      function ready() {
+        if ('@MODE@' == 'install' && !system.files.fileExistsAtPath('/Applications/PacketLogger.app/Contents/Resources/packetlogger')) {
+          my.result.type = 'Fatal';
+          my.result.title = '请先安装 Apple PacketLogger';
+          my.result.message = '请从 developer.apple.com/download/all/ 下载 Additional Tools for Xcode，将 PacketLogger.app 拖到「应用程序」后重新打开本安装包。无需安装 Xcode。';
+          return false;
+        }
+        return true;
+      }
+    ]]></script>
+    <choices-outline><line choice="default"/></choices-outline>
+    <choice id="default" visible="false" title="@TITLE@"><pkg-ref id="@ID@"/></choice>
+    <pkg-ref id="@ID@" version="@VERSION@" auth="Root" installKBytes="@SIZE@">Component.pkg</pkg-ref>
+</installer-gui-script>
